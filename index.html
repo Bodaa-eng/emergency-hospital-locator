@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emergency Hospital Locator - 6th of October City</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+  :root {
+    --ink: #0B2545;
+    --ink-soft: #3D4F66;
+    --signal: #D62828;
+    --signal-dark: #B01E1E;
+    --route: #1D4E89;
+    --ok: #0F766E;
+    --paper: #FFFFFF;
+    --wash: #EEF3F8;
+    --line: #D5DEE8;
+    --font: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: var(--font); color: var(--ink); background: var(--wash); }
+
+  #map { position: absolute; inset: 0; }
+
+  .panel {
+    position: absolute; z-index: 1000; top: 16px; left: 16px;
+    width: 380px; max-height: calc(100% - 32px); overflow-y: auto;
+    background: var(--paper); border-radius: 14px;
+    box-shadow: 0 8px 30px rgba(11, 37, 69, .22);
+  }
+  .panel-head { padding: 20px 20px 12px; }
+  .panel h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; font-weight: 700; }
+  .panel-head p { margin: 6px 0 0; color: var(--ink-soft); font-size: .95rem; }
+
+  .controls { padding: 4px 20px 16px; display: grid; gap: 12px; }
+  button, select { font: inherit; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 46px; padding: 0 16px; border-radius: 10px; border: 2px solid transparent;
+    font-weight: 700; cursor: pointer; text-decoration: none; transition: background .15s;
+  }
+  .btn-primary { background: var(--signal); color: #fff; }
+  .btn-primary:hover { background: var(--signal-dark); }
+  .btn-secondary { background: var(--paper); color: var(--ink); border-color: var(--ink); }
+  .btn-secondary:hover { background: var(--wash); }
+  .btn[disabled] { opacity: .6; cursor: wait; }
+  :focus-visible { outline: 3px solid var(--route); outline-offset: 2px; }
+
+  .hint { margin: 0; font-size: .9rem; color: var(--ink-soft); }
+  label { display: grid; gap: 6px; font-weight: 700; font-size: .95rem; }
+  select {
+    min-height: 44px; padding: 0 10px; border-radius: 10px; border: 2px solid var(--line);
+    background: var(--paper); color: var(--ink);
+  }
+
+  .status { margin: 0; padding: 0 20px 14px; font-size: .92rem; color: var(--ink-soft); min-height: 1.4em; }
+  .status.warn { color: var(--signal-dark); }
+
+  /* result */
+  .result { border-top: 1px solid var(--line); padding: 18px 20px 6px; }
+  .result[hidden], .alts[hidden] { display: none; }
+  .eta { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .eta-num { font-size: 3.6rem; line-height: 1; font-weight: 700; letter-spacing: -.02em; }
+  .eta-unit { font-size: 1.1rem; color: var(--ink-soft); }
+  .dist { margin-left: auto; font-size: 1.05rem; font-weight: 700; color: var(--route); }
+  .hosp-name { margin: 10px 0 4px; font-size: 1.2rem; font-weight: 700; line-height: 1.25; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+  .tags li { background: var(--wash); border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
+  .tags li.em { background: #FBE3E3; color: var(--signal-dark); font-weight: 700; }
+  .actions { display: flex; gap: 10px; margin: 14px 0 12px; flex-wrap: wrap; }
+  .actions .btn { min-height: 42px; flex: 1 1 140px; }
+  .note { margin: 0 0 10px; font-size: .85rem; color: var(--ink-soft); }
+
+  .alts { padding: 6px 20px 8px; }
+  .alts h2 { margin: 8px 0 6px; font-size: 1rem; }
+  .alts ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .alt-btn {
+    width: 100%; text-align: left; display: flex; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border-radius: 10px; border: 2px solid var(--line); background: var(--paper);
+    color: var(--ink); cursor: pointer;
+  }
+  .alt-btn:hover { background: var(--wash); }
+  .alt-btn[aria-current="true"] { border-color: var(--route); }
+  .alt-meta { white-space: nowrap; color: var(--ink-soft); }
+
+  .foot { padding: 12px 20px 18px; border-top: 1px solid var(--line); font-size: .8rem; color: var(--ink-soft); }
+  .foot p { margin: 0 0 4px; }
+
+  /* map markers */
+  .h-pin {
+    width: 26px; height: 26px; border-radius: 7px; background: var(--signal); color: #fff;
+    border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
+    display: grid; place-items: center; font-weight: 700; font-size: 18px; line-height: 1;
+  }
+  .h-pin.dim { background: #8A97A8; }
+  .h-pin.sel { width: 36px; height: 36px; font-size: 26px; border-radius: 10px; box-shadow: 0 0 0 5px rgba(214, 40, 40, .28), 0 3px 8px rgba(0,0,0,.4); }
+  .u-pin { width: 18px; height: 18px; border-radius: 50%; background: var(--route); border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(29, 78, 137, .25); }
+
+  .leaflet-container { font-family: var(--font); }
+
+  /* mobile: bottom sheet */
+  @media (max-width: 760px) {
+    #map { inset: 0 0 46% 0; }
+    .panel {
+      top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 46%;
+      border-radius: 16px 16px 0 0;
+    }
+    .eta-num { font-size: 3rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div id="map" role="application" aria-label="Map of 6th of October City"></div>
+
+<main class="panel">
+  <div class="panel-head">
+    <h1>Find the nearest hospital</h1>
+    <p>6th of October City. Set your location and get the fastest road route.</p>
+  </div>
+
+  <div class="controls">
+    <button id="btn-gps" class="btn btn-primary" type="button">Use my current location</button>
+    <p class="hint">Or click anywhere on the map to set your location.</p>
+
+    <label>
+      Hospital type
+      <select id="filter">
+        <option value="all">All hospitals</option>
+        <option value="emergency">Emergency (24h)</option>
+        <option value="cardiology">Heart and cardiology</option>
+        <option value="pediatrics">Children (pediatrics)</option>
+        <option value="maternity">Maternity and women</option>
+      </select>
+    </label>
+  </div>
+
+  <p id="status" class="status" role="status" aria-live="polite">Loading hospitals...</p>
+
+  <section id="result" class="result" hidden aria-label="Nearest hospital">
+    <div class="eta">
+      <span class="eta-num" id="eta-num">0</span>
+      <span class="eta-unit" id="eta-unit">min by car</span>
+      <span class="dist" id="dist">0 km</span>
+    </div>
+    <h2 class="hosp-name" id="hosp-name"></h2>
+    <ul class="tags" id="hosp-tags"></ul>
+    <div class="actions">
+      <a id="btn-gmaps" class="btn btn-secondary" target="_blank" rel="noopener">Open in Google Maps</a>
+      <a id="btn-call" class="btn btn-secondary" hidden>Call hospital</a>
+    </div>
+    <p class="note" id="route-note"></p>
+  </section>
+
+  <section id="alts" class="alts" hidden aria-label="Other nearby hospitals">
+    <h2>Other nearby hospitals</h2>
+    <ol id="alts-list"></ol>
+  </section>
+
+  <div class="foot">
+    <p id="data-source">Hospital data: OpenStreetMap contributors.</p>
+    <p>Travel times come from free OSRM routing and do not include live traffic. In a real emergency, call 123 (ambulance).</p>
+  </div>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  /* ---------- Configuration ---------- */
+  const CITY_CENTER = [29.9528, 30.9190];
+  // [south, west, north, east] bounding box that covers 6th of October City
+  const BBOX = [29.86, 30.78, 30.04, 31.06];
+  const OVERPASS_URLS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter"
+  ];
+  const OSRM = "https://router.project-osrm.org";
+  const CACHE_KEY = "hospitals-6oct-v1";
+  const CACHE_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+  const MAX_CANDIDATES = 6;   // nearest hospitals (straight line) checked by road routing
+
+  /* ---------- State ---------- */
+  let hospitals = [];
+  let userLatLng = null;
+  let userMarker = null;
+  let routeLayer = null;
+  let selectedId = null;
+  let ranked = [];
+  let requestCounter = 0;
+  const markers = new Map();
+
+  /* ---------- DOM ---------- */
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    status: $("status"), result: $("result"), etaNum: $("eta-num"), etaUnit: $("eta-unit"),
+    dist: $("dist"), name: $("hosp-name"), tags: $("hosp-tags"), gmaps: $("btn-gmaps"),
+    call: $("btn-call"), note: $("route-note"), alts: $("alts"), altsList: $("alts-list"),
+    filter: $("filter"), gps: $("btn-gps"), source: $("data-source")
+  };
+
+  /* ---------- Map ---------- */
+  const map = L.map("map", { zoomControl: false }).setView(CITY_CENTER, 12);
+  L.control.zoom({ position: "topright" }).addTo(map);
+  // Base maps (no API key needed; work when the file is opened from a computer or hosted online)
+  const streets = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 19,
+    attribution: 'Tiles &copy; Esri, HERE, Garmin, OpenStreetMap contributors'
+  }).addTo(map);
+  const satellite = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 19,
+    attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics'
+  });
+  const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  });
+  L.control.layers({ "Streets": streets, "Satellite": satellite, "OpenStreetMap (online hosting only)": osm }, null, { position: "topright" }).addTo(map);
+
+  const hospitalIcon = (cls) => L.divIcon({
+    className: "", html: `<div class="h-pin ${cls || ""}">+</div>`,
+    iconSize: cls === "sel" ? [36, 36] : [26, 26], iconAnchor: cls === "sel" ? [18, 18] : [13, 13]
+  });
+  const userIcon = L.divIcon({ className: "", html: '<div class="u-pin"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+
+  /* ---------- Helpers ---------- */
+  const setStatus = (msg, warn) => { el.status.textContent = msg; el.status.classList.toggle("warn", !!warn); };
+  const toRad = (d) => d * Math.PI / 180;
+  function haversineKm(a, b) {
+    const R = 6371, dLat = toRad(b[0] - a[0]), dLon = toRad(b[1] - a[1]);
+    const x = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+  const fmtKm = (m) => (m / 1000).toFixed(1) + " km";
+  function fmtEta(sec) {
+    const min = Math.max(1, Math.round(sec / 60));
+    if (min < 60) return { num: String(min), unit: "min by car" };
+    return { num: Math.floor(min / 60) + " h " + (min % 60), unit: "min by car" };
+  }
+  const inBounds = (ll) => ll[0] >= BBOX[0] && ll[0] <= BBOX[2] && ll[1] >= BBOX[1] && ll[1] <= BBOX[3];
+
+  /* ---------- Hospital data (OpenStreetMap via Overpass) ---------- */
+  function parseOsm(json) {
+    const out = [];
+    for (const e of json.elements || []) {
+      const t = e.tags || {};
+      const lat = e.lat ?? (e.center && e.center.lat);
+      const lon = e.lon ?? (e.center && e.center.lon);
+      if (lat == null || lon == null) continue;
+      const specialties = (t["healthcare:speciality"] || "").split(";").map((s) => s.trim().replace(/_/g, " ")).filter(Boolean);
+      const name = t["name:en"] || t.name || "Unnamed hospital";
+      const hay = (name + " " + specialties.join(" ")).toLowerCase();
+      out.push({
+        id: e.type + "/" + e.id, name, lat, lon,
+        phone: t.phone || t["contact:phone"] || "",
+        specialties,
+        emergency: t.emergency === "yes" || /emergency/.test(hay),
+        cardiology: /cardi|heart/.test(hay),
+        pediatrics: /paed|pedi|child/.test(hay),
+        maternity: /matern|obstet|gyn|women/.test(hay)
+      });
+    }
+    // remove near-duplicates (same name within 150 m, e.g. a building and its entrance node)
+    const unique = [];
+    for (const h of out) {
+      if (!unique.some((u) => u.name === h.name && haversineKm([u.lat, u.lon], [h.lat, h.lon]) < 0.15)) unique.push(h);
+    }
+    return unique.filter((h) => inBounds([h.lat, h.lon]));
+  }
+
+  async function fetchOverpass() {
+    const [s, w, n, e] = BBOX;
+    const q = `[out:json][timeout:25];(node["amenity"="hospital"](${s},${w},${n},${e});way["amenity"="hospital"](${s},${w},${n},${e});relation["amenity"="hospital"](${s},${w},${n},${e}););out center tags;`;
+    let lastErr;
+    for (const url of OVERPASS_URLS) {
+      try {
+        const res = await fetch(url, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return parseOsm(await res.json());
+      } catch (err) { lastErr = err; }
+    }
+    throw lastErr;
+  }
+
+  let loadPromise = null;
+  function ensureData() {
+    if (hospitals.length) return Promise.resolve();
+    if (!loadPromise) {
+      loadPromise = (async () => { await loadHospitals(); drawHospitals(); })().finally(() => { loadPromise = null; });
+    }
+    return loadPromise;
+  }
+
+  async function loadHospitals() {
+    try {
+      const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+      if (cached && Date.now() - cached.time < CACHE_MAX_AGE_MS && cached.data.length) {
+        hospitals = cached.data;
+        el.source.textContent = `Hospital data: OpenStreetMap contributors (${hospitals.length} hospitals, cached).`;
+        return;
+      }
+    } catch (_) { /* ignore broken cache */ }
+    hospitals = await fetchOverpass();
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ time: Date.now(), data: hospitals })); } catch (_) {}
+    el.source.textContent = `Hospital data: OpenStreetMap contributors (${hospitals.length} hospitals, live).`;
+  }
+
+  /* ---------- Markers ---------- */
+  function drawHospitals() {
+    markers.forEach((m) => m.remove());
+    markers.clear();
+    for (const h of hospitals) {
+      const m = L.marker([h.lat, h.lon], { icon: hospitalIcon(), title: h.name, keyboard: true }).addTo(map);
+      m.bindPopup(`<strong>${esc(h.name)}</strong>`);
+      m.on("click", () => { if (userLatLng) selectHospital(h.id); });
+      markers.set(h.id, m);
+    }
+    refreshMarkerStyles();
+  }
+  function refreshMarkerStyles() {
+    const f = el.filter.value;
+    for (const h of hospitals) {
+      const m = markers.get(h.id);
+      if (!m) continue;
+      const match = f === "all" || h[f];
+      m.setIcon(hospitalIcon(h.id === selectedId ? "sel" : match ? "" : "dim"));
+      m.setZIndexOffset(h.id === selectedId ? 1000 : match ? 100 : 0);
+    }
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+  /* ---------- Routing (OSRM public server) ---------- */
+  async function osrmTable(origin, targets) {
+    const coords = [origin, ...targets].map((p) => `${p[1]},${p[0]}`).join(";");
+    const dest = targets.map((_, i) => i + 1).join(";");
+    const url = `${OSRM}/table/v1/driving/${coords}?sources=0&destinations=${dest}&annotations=duration,distance`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("OSRM table HTTP " + res.status);
+    const data = await res.json();
+    if (data.code !== "Ok") throw new Error("OSRM table: " + data.code);
+    return data.durations[0].map((d, i) => ({ duration: d, distance: data.distances[0][i] }));
+  }
+  async function osrmRoute(a, b) {
+    const url = `${OSRM}/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("OSRM route HTTP " + res.status);
+    const data = await res.json();
+    if (data.code !== "Ok" || !data.routes.length) throw new Error("OSRM route: " + data.code);
+    const r = data.routes[0];
+    return { duration: r.duration, distance: r.distance, line: r.geometry.coordinates.map(([lon, lat]) => [lat, lon]) };
+  }
+
+  /* ---------- Main analysis ---------- */
+  async function analyze() {
+    if (!userLatLng) return;
+    const myRequest = ++requestCounter;
+    if (!hospitals.length) {
+      setStatus("Loading hospital data, please wait...");
+      try { await ensureData(); }
+      catch (err) { console.error(err); setStatus("Could not load hospital data. Check your internet connection, then click the map again.", true); return; }
+      if (myRequest !== requestCounter) return;
+      if (!hospitals.length) { setStatus("No hospitals were found in the data source.", true); return; }
+    }
+    const f = el.filter.value;
+    const pool = hospitals.filter((h) => f === "all" || h[f]);
+    if (!pool.length) {
+      setStatus("No hospitals match this type in the data. Choose a different type.", true);
+      el.result.hidden = true; el.alts.hidden = true; clearRoute();
+      return;
+    }
+    setStatus("Finding the fastest route...");
+    const user = [userLatLng.lat, userLatLng.lng];
+    const candidates = pool
+      .map((h) => ({ h, air: haversineKm(user, [h.lat, h.lon]) }))
+      .sort((a, b) => a.air - b.air)
+      .slice(0, MAX_CANDIDATES);
+
+    let usedFallback = false;
+    let metrics;
+    try {
+      metrics = await osrmTable(user, candidates.map((c) => [c.h.lat, c.h.lon]));
+      if (metrics.some((m) => m.duration == null)) throw new Error("Unreachable target");
+    } catch (err) {
+      console.warn(err);
+      usedFallback = true;
+      // Fallback: straight-line distance x 1.35 road factor, average 40 km/h
+      metrics = candidates.map((c) => ({ distance: c.air * 1000 * 1.35, duration: (c.air * 1.35 / 40) * 3600 }));
+    }
+    if (myRequest !== requestCounter) return; // a newer click replaced this request
+
+    ranked = candidates
+      .map((c, i) => ({ hospital: c.h, duration: metrics[i].duration, distance: metrics[i].distance, estimated: usedFallback }))
+      .sort((a, b) => a.duration - b.duration);
+
+    renderAlternatives();
+    await showRouteFor(ranked[0], myRequest);
+    setStatus(usedFallback
+      ? "Routing service is unavailable, so these are straight-line estimates."
+      : `Nearest by road: ${ranked[0].hospital.name}.`, usedFallback);
+  }
+
+  async function showRouteFor(item, token) {
+    selectedId = item.hospital.id;
+    refreshMarkerStyles();
+    renderResult(item);
+    document.querySelectorAll(".alt-btn").forEach((b) => b.setAttribute("aria-current", b.dataset.id === selectedId ? "true" : "false"));
+
+    clearRoute();
+    const a = [userLatLng.lat, userLatLng.lng], b = [item.hospital.lat, item.hospital.lon];
+    let route = null;
+    if (!item.estimated) {
+      try { route = await osrmRoute(a, b); } catch (err) { console.warn(err); }
+    }
+    if (token !== undefined && token !== requestCounter) return;
+    if (selectedId !== item.hospital.id) return;
+    if (route) {
+      item.duration = route.duration; item.distance = route.distance;
+      renderResult(item);
+      routeLayer = L.polyline(route.line, { color: "#1D4E89", weight: 6, opacity: .9 }).addTo(map);
+    } else {
+      routeLayer = L.polyline([a, b], { color: "#1D4E89", weight: 4, dashArray: "8 10" }).addTo(map);
+      el.note.textContent = "Straight-line estimate. The road route could not be loaded.";
+    }
+    map.fitBounds(routeLayer.getBounds(), { padding: [60, 60], maxZoom: 16 });
+  }
+
+  function selectHospital(id) {
+    const item = ranked.find((r) => r.hospital.id === id);
+    if (item) { requestCounter++; showRouteFor(item, requestCounter); return; }
+    // hospital outside the top candidates: compute it directly
+    const h = hospitals.find((x) => x.id === id);
+    if (!h || !userLatLng) return;
+    const air = haversineKm([userLatLng.lat, userLatLng.lng], [h.lat, h.lon]);
+    const extra = { hospital: h, duration: (air * 1.35 / 40) * 3600, distance: air * 1350, estimated: false };
+    ranked.push(extra);
+    renderAlternatives();
+    requestCounter++;
+    showRouteFor(extra, requestCounter);
+  }
+
+  function clearRoute() { if (routeLayer) { routeLayer.remove(); routeLayer = null; } }
+
+  /* ---------- Rendering ---------- */
+  function renderResult(item) {
+    const h = item.hospital, eta = fmtEta(item.duration);
+    el.result.hidden = false;
+    el.etaNum.textContent = eta.num;
+    el.etaUnit.textContent = item.estimated ? "min (estimate)" : eta.unit;
+    el.dist.textContent = fmtKm(item.distance);
+    el.name.textContent = h.name;
+    el.tags.innerHTML = "";
+    const tags = [];
+    if (h.emergency) tags.push({ t: "Emergency", em: true });
+    h.specialties.slice(0, 4).forEach((s) => tags.push({ t: s[0].toUpperCase() + s.slice(1) }));
+    if (!tags.length) tags.push({ t: "General hospital" });
+    tags.forEach((x) => { const li = document.createElement("li"); li.textContent = x.t; if (x.em) li.className = "em"; el.tags.appendChild(li); });
+    el.gmaps.href = `https://www.google.com/maps/dir/?api=1&origin=${userLatLng.lat},${userLatLng.lng}&destination=${h.lat},${h.lon}&travelmode=driving`;
+    if (h.phone) { el.call.hidden = false; el.call.href = "tel:" + h.phone.replace(/[^+\d]/g, ""); } else { el.call.hidden = true; }
+    el.note.textContent = item.estimated ? "Straight-line estimate, not a road route." : "";
+  }
+
+  function renderAlternatives() {
+    el.altsList.innerHTML = "";
+    const others = ranked.slice(0, 4);
+    if (others.length < 2) { el.alts.hidden = true; return; }
+    el.alts.hidden = false;
+    for (const item of others) {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "alt-btn"; b.dataset.id = item.hospital.id;
+      b.setAttribute("aria-current", item.hospital.id === selectedId ? "true" : "false");
+      const n = document.createElement("span"); n.textContent = item.hospital.name;
+      const m = document.createElement("span"); m.className = "alt-meta";
+      m.textContent = `${Math.max(1, Math.round(item.duration / 60))} min, ${fmtKm(item.distance)}`;
+      b.append(n, m);
+      b.addEventListener("click", () => selectHospital(item.hospital.id));
+      li.appendChild(b); el.altsList.appendChild(li);
+    }
+  }
+
+  /* ---------- User location ---------- */
+  function setUserLocation(latlng) {
+    userLatLng = latlng;
+    if (userMarker) userMarker.setLatLng(latlng);
+    else userMarker = L.marker(latlng, { icon: userIcon, title: "Your location", keyboard: false, zIndexOffset: 2000 }).addTo(map);
+    if (!inBounds([latlng.lat, latlng.lng])) setStatus("This location is outside 6th of October City. Results may be far away.", true);
+    analyze();
+  }
+
+  map.on("click", (e) => setUserLocation(e.latlng));
+
+  el.gps.addEventListener("click", () => {
+    if (!("geolocation" in navigator)) { setStatus("Your browser does not support location. Click the map instead.", true); return; }
+    el.gps.disabled = true; setStatus("Getting your location...");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { el.gps.disabled = false; setUserLocation(L.latLng(pos.coords.latitude, pos.coords.longitude)); },
+      (err) => {
+        el.gps.disabled = false;
+        setStatus(err.code === 1
+          ? "Location permission was denied. Allow it in your browser, or click the map instead."
+          : "Could not get your location. Click the map instead.", true);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
+  });
+
+  el.filter.addEventListener("change", () => { refreshMarkerStyles(); analyze(); });
+
+  /* ---------- Start ---------- */
+  (async function init() {
+    try {
+      await ensureData();
+      setStatus(hospitals.length
+        ? `${hospitals.length} hospitals loaded. Set your location to find the nearest one.`
+        : "No hospitals were found in the data source.", !hospitals.length);
+    } catch (err) {
+      console.error(err);
+      setStatus("Could not load hospital data. Check your internet connection and reload the page.", true);
+    }
+  })();
+})();
+</script>
+</body>
+</html>
